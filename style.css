@@ -30,6 +30,10 @@ small,.mut{color:var(--mut);font-size:13px}p{margin:8px 0}
 .in{color:var(--g)}.out{color:var(--r)}.warn{color:var(--warn)}.tf{color:var(--mut)}
 .gh{display:flex;justify-content:space-between;margin:16px 4px 6px}
 .bar{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin:5px 0 12px}.bar i{display:block;height:100%;border-radius:6px}
+.mv{display:flex;gap:6px;flex:none}
+.mv button{width:34px;height:34px;border:0;border-radius:10px;background:var(--bg);color:var(--tx);font:700 14px/1 inherit;display:grid;place-items:center;cursor:pointer;transition:background-color .14s ease,transform .14s cubic-bezier(.32,.72,0,1)}
+.mv button:active:not(:disabled){transform:scale(.92);background:var(--line)}
+.mv button:disabled{opacity:.28;cursor:default}
 .btn{border:0;border-radius:14px;padding:12px 18px;font-weight:600;font-size:16px;font-family:inherit;background:var(--line);color:var(--tx);cursor:pointer;text-align:center;display:inline-block;transition:background .16s ease,border-color .16s ease,color .16s ease,transform .14s cubic-bezier(.32,.72,0,1)}
 .btn:active,.link:active,.ctl button:active,.seg span:active,.seg button:active,.pick span:active,.pk button:active,#nav button:active{transform:scale(.96)}
 .btn.pri{background:var(--pri);color:#fff}[data-theme=dark] .btn.pri{color:#052e2b}.btn.danger{background:#dc262622;color:#dc2626}.btn.sm{padding:8px 14px;font-size:14px}.block{display:block;width:100%;margin-top:10px}

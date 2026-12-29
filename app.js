@@ -63,7 +63,9 @@ function confirmBox(msg,ok='Confirm',danger){return new Promise(r=>{clearTimeout
   $('#dn').onclick=()=>done(false);$('#dy').onclick=()=>done(true)})}
 function applyTheme(){const t=localStorage.getItem('theme')||'auto';document.documentElement.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t}
 async function load(){[S.accounts,S.txs,S.cats]=await Promise.all([DB.all('accounts'),DB.all('transactions'),DB.all('categories')]);
-  S.meta=Object.fromEntries((await DB.all('meta')).map(m=>[m.k,m.v]));S.txs.sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));render()}
+  S.meta=Object.fromEntries((await DB.all('meta')).map(m=>[m.k,m.v]));
+  S.cats.sort((a,b)=>(a.order??1e9)-(b.order??1e9)||a.id.localeCompare(b.id));
+  S.txs.sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));render()}
 let lastTab='';
 function render(){const v={home:vHome,tx:vTx,ana:vAna,acc:vAcc,set:vSet}[S.tab](),sw=S.tab!==lastTab;lastTab=S.tab;
   $('#app').innerHTML=sw?`<div class="view">${v}</div>`:v;if(S.tab==='tx')renderTxList();
@@ -244,11 +246,17 @@ async function delAll(id){if(!await confirmBox('Permanently delete this account 
 /* ---------- Settings & categories ---------- */
 function catForm(c){const e=!!c.id;sheet(`<h2>${e?'Edit':'New'} ${c.type} category</h2><form data-form="cat" data-id="${c.id||''}" data-type="${c.type}"><label>Name<input name="name" required maxlength="30" value="${esc(c.name)}"></label>${picker(c.icon||CEMO[0],c.color||COL[0],CEMO)}
   <div class="btns">${e?`<button type="button" class="btn danger" data-act="delcat" data-id="${c.id}">Delete</button>`:''}<button class="btn pri">Save</button></div></form>`)}
-async function saveCat(f){const d=Object.fromEntries(new FormData(f));if(!d.name.trim())return toast('Enter a category name.');
-  await DB.put('categories',{id:f.dataset.id||uid(),type:f.dataset.type,name:d.name.trim(),icon:d.icon,color:d.color});closeSheet();await load();toast('Category saved')}
+async function saveCat(f){const d=Object.fromEntries(new FormData(f)),id=f.dataset.id,old=id&&cat(id);if(!d.name.trim())return toast('Enter a category name.');
+  const same=S.cats.filter(c=>c.type===f.dataset.type),ord=old&&Number.isFinite(old.order)?old.order:Math.max(-1,...same.map((c,i)=>Number.isFinite(c.order)?c.order:i))+1;
+  await DB.put('categories',{id:id||uid(),type:f.dataset.type,name:d.name.trim(),icon:d.icon,color:d.color,order:ord});closeSheet();await load();toast('Category saved')}
+async function moveCat(id,dir){const c=cat(id);if(!c)return;
+  const list=S.cats.filter(x=>x.type===c.type),i=list.findIndex(x=>x.id===id),j=i+dir;
+  if(i<0||j<0||j>=list.length)return;
+  [list[i],list[j]]=[list[j],list[i]];
+  await DB.batch(list.map((x,k)=>['put','categories',{...x,order:k}]));await load()}
 async function delCat(id){const n=S.txs.filter(t=>t.categoryId===id).length;if(n)return toast(`In use by ${n} transaction(s). Change those first.`);
   if(await confirmBox('Delete this category?','Delete',1)){await DB.del('categories',id);closeSheet();await load();toast('Category deleted')}}
-const catList=ty=>S.cats.filter(c=>c.type===ty).map(c=>`<div class="row" data-act="editcat" data-id="${c.id}">${ico(c.icon,c.color)}<div class="grow"><b>${esc(c.name)}</b></div><small>${S.txs.filter(t=>t.categoryId===c.id).length} used</small></div>`).join('');
+const catList=ty=>{const l=S.cats.filter(c=>c.type===ty);return l.map((c,i)=>`<div class="row" data-act="editcat" data-id="${c.id}">${ico(c.icon,c.color)}<div class="grow"><b>${esc(c.name)}</b><small>${S.txs.filter(t=>t.categoryId===c.id).length} used</small></div><div class="mv"><button type="button" data-act="mvcat" data-id="${c.id}" data-d="-1" aria-label="Move ${esc(c.name)} up" ${i?'':'disabled'}>↑</button><button type="button" data-act="mvcat" data-id="${c.id}" data-d="1" aria-label="Move ${esc(c.name)} down" ${i<l.length-1?'':'disabled'}>↓</button></div></div>`).join('')};
 function vSet(){const th=localStorage.getItem('theme')||'auto',lb=S.meta.lastBackup;
   return `<div class="top"><h1>Settings</h1></div>
   <div class="card"><h3 style="margin-top:0">Appearance</h3><select id="theme">${['auto','light','dark'].map(x=>`<option value="${x}" ${x===th?'selected':''}>${cap(x)}</option>`).join('')}</select></div>
@@ -271,7 +279,7 @@ async function importFile(file){if(!file)return;let d;try{d=JSON.parse(await fil
   if(!await confirmBox(`Replace ALL current data with this backup (${d.accounts.length} accounts, ${d.transactions.length} transactions, ${d.categories.length} categories)? Export a backup of your current data first if unsure.`,'Replace data',1))return;
   const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:COL[0],s=(v,n)=>String(v??'').slice(0,n);
   await DB.replaceAll({accounts:d.accounts.map(a=>({id:a.id,name:s(a.name,40),type:s(a.type||'Other',20),initial:a.initial,desc:s(a.desc,80),icon:s(a.icon||'🏦',8),color:hex(a.color)})),
-    categories:d.categories.map(c=>({id:c.id,type:c.type,name:s(c.name,30),icon:s(c.icon||'📦',8),color:hex(c.color)})),
+    categories:d.categories.map((c,i)=>({id:c.id,type:c.type,name:s(c.name,30),icon:s(c.icon||'📦',8),color:hex(c.color),order:Number.isFinite(c.order)?c.order:i})),
     transactions:d.transactions.map(t=>({id:t.id,type:t.type,amount:t.amount,accountId:t.accountId,toId:t.toId,categoryId:t.categoryId,date:t.date,note:s(t.note,120),created:t.created||0}))});
   await load();toast('Backup restored')}
 async function erase(){if(!await confirmBox('Erase ALL accounts, transactions and categories from this device? This cannot be undone.','Erase everything',1))return;
@@ -306,7 +314,7 @@ const A={
   newtx:d=>{if(!S.accounts.length)return toast('Add an account first.');if(d.t==='transfer'&&S.accounts.length<2)return toast('You need two accounts to make a transfer.');txForm({type:d.t})},
   tx:d=>txDetail(d.id),edittx:d=>txForm(S.txs.find(t=>t.id===d.id)),deltx:d=>delTx(d.id),
   newacc:()=>accForm(),editacc:d=>accForm(acc(d.id)),delacc:d=>delAcc(d.id),delall:d=>delAll(d.id),
-  newcat:d=>catForm({type:d.t}),editcat:d=>catForm(cat(d.id)),delcat:d=>delCat(d.id),
+  newcat:d=>catForm({type:d.t}),editcat:d=>catForm(cat(d.id)),delcat:d=>delCat(d.id),mvcat:d=>moveCat(d.id,+d.d),
   filt:txFilterSheet,clrf:()=>{S.f={q:'',type:'',acc:'',cat:'',from:'',to:'',group:'day'};closeSheet();render()},
   txtype:d=>{S.f.type=S.f.type===d.v?'':d.v;render()},
   pm:()=>{S.month=addM(S.month,-1);render()},nm:()=>{S.month=addM(S.month,1);render()},rng:d=>{S.range=+d.v;render()},
