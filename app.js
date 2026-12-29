@@ -62,9 +62,13 @@ function confirmBox(msg,ok='Confirm',danger){return new Promise(r=>{clearTimeout
   const done=v=>{d.classList.remove('is-open');clearTimeout(dlgT);dlgT=setTimeout(()=>{d.classList.remove('on');d.innerHTML='';unlockScroll()},220);r(v)};
   $('#dn').onclick=()=>done(false);$('#dy').onclick=()=>done(true)})}
 function applyTheme(){const t=localStorage.getItem('theme')||'auto';document.documentElement.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t}
+const catSortMode=()=>localStorage.getItem('catSort')||'custom';
+function sortCats(){const used=catSortMode()==='used',cnt={};
+  if(used)S.txs.forEach(t=>{if(t.categoryId)cnt[t.categoryId]=(cnt[t.categoryId]||0)+1});
+  S.cats.sort((a,b)=>(used?(cnt[b.id]||0)-(cnt[a.id]||0):0)||(a.order??1e9)-(b.order??1e9)||a.id.localeCompare(b.id))}
 async function load(){[S.accounts,S.txs,S.cats]=await Promise.all([DB.all('accounts'),DB.all('transactions'),DB.all('categories')]);
   S.meta=Object.fromEntries((await DB.all('meta')).map(m=>[m.k,m.v]));
-  S.cats.sort((a,b)=>(a.order??1e9)-(b.order??1e9)||a.id.localeCompare(b.id));
+  sortCats();
   S.txs.sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));render()}
 let lastTab='';
 function render(){const v={home:vHome,tx:vTx,ana:vAna,acc:vAcc,set:vSet}[S.tab](),sw=S.tab!==lastTab;lastTab=S.tab;
@@ -256,13 +260,15 @@ async function moveCat(id,dir){const c=cat(id);if(!c)return;
   await DB.batch(list.map((x,k)=>['put','categories',{...x,order:k}]));await load()}
 async function delCat(id){const n=S.txs.filter(t=>t.categoryId===id).length;if(n)return toast(`In use by ${n} transaction(s). Change those first.`);
   if(await confirmBox('Delete this category?','Delete',1)){await DB.del('categories',id);closeSheet();await load();toast('Category deleted')}}
-const catList=ty=>{const l=S.cats.filter(c=>c.type===ty);return l.map((c,i)=>`<div class="row" data-act="editcat" data-id="${c.id}">${ico(c.icon,c.color)}<div class="grow"><b>${esc(c.name)}</b><small>${S.txs.filter(t=>t.categoryId===c.id).length} used</small></div><div class="mv"><button type="button" data-act="mvcat" data-id="${c.id}" data-d="-1" aria-label="Move ${esc(c.name)} up" ${i?'':'disabled'}>↑</button><button type="button" data-act="mvcat" data-id="${c.id}" data-d="1" aria-label="Move ${esc(c.name)} down" ${i<l.length-1?'':'disabled'}>↓</button></div></div>`).join('')};
-function vSet(){const th=localStorage.getItem('theme')||'auto',lb=S.meta.lastBackup;
+const catList=ty=>{const l=S.cats.filter(c=>c.type===ty),cust=catSortMode()==='custom';return l.map((c,i)=>`<div class="row" data-act="editcat" data-id="${c.id}">${ico(c.icon,c.color)}<div class="grow"><b>${esc(c.name)}</b><small>${S.txs.filter(t=>t.categoryId===c.id).length} used</small></div>${cust?`<div class="mv"><button type="button" data-act="mvcat" data-id="${c.id}" data-d="-1" aria-label="Move ${esc(c.name)} up" ${i?'':'disabled'}>↑</button><button type="button" data-act="mvcat" data-id="${c.id}" data-d="1" aria-label="Move ${esc(c.name)} down" ${i<l.length-1?'':'disabled'}>↓</button></div>`:''}</div>`).join('')};
+function vSet(){const th=localStorage.getItem('theme')||'auto',lb=S.meta.lastBackup,cs=catSortMode();
   return `<div class="top"><h1>Settings</h1></div>
   <div class="card"><h3 style="margin-top:0">Appearance</h3><select id="theme">${['auto','light','dark'].map(x=>`<option value="${x}" ${x===th?'selected':''}>${cap(x)}</option>`).join('')}</select></div>
   <div class="card"><h3 style="margin-top:0">Backup &amp; restore</h3><p class="mut">Last backup: ${lb?new Date(lb).toLocaleString('en-PH'):'never'}. Back up often, especially before clearing Safari data or deleting the app.</p>
   <button class="btn pri block" data-act="exp">Export backup (JSON)</button><label class="btn block" for="imp">Restore from backup (JSON)</label><button class="btn block" data-act="csv">Export transactions (CSV)</button></div>
-  <div class="card"><h3 style="margin-top:0">Income categories</h3>${catList('income')}<button class="link" data-act="newcat" data-t="income">+ Add income category</button>
+  <div class="card"><div class="top" style="margin-bottom:10px"><h3 style="margin:0">Categories</h3><div class="seg" style="width:176px"><button type="button" class="${cs==='custom'?'on':''}" data-act="catsort" data-v="custom">Custom</button><button type="button" class="${cs==='used'?'on':''}" data-act="catsort" data-v="used">Most used</button></div></div>
+  <p class="mut" style="margin-top:0">${cs==='used'?'Sorted automatically with your most used categories at the top.':'Use ↑ and ↓ to set your preferred category order.'}</p>
+  <h3 style="margin-top:12px">Income categories</h3>${catList('income')}<button class="link" data-act="newcat" data-t="income">+ Add income category</button>
   <h3>Expense categories</h3>${catList('expense')}<button class="link" data-act="newcat" data-t="expense">+ Add expense category</button></div>
   <div class="card"><h3 style="margin-top:0">Privacy &amp; storage</h3><p class="mut">This is a manual tracker. It never connects to banks and sends nothing anywhere. Everything is stored only on this device. Clearing website data or deleting the app can erase your records, so keep backups.</p>
   <button class="btn danger block" data-act="erase">Erase all data</button></div>`}
@@ -314,7 +320,7 @@ const A={
   newtx:d=>{if(!S.accounts.length)return toast('Add an account first.');if(d.t==='transfer'&&S.accounts.length<2)return toast('You need two accounts to make a transfer.');txForm({type:d.t})},
   tx:d=>txDetail(d.id),edittx:d=>txForm(S.txs.find(t=>t.id===d.id)),deltx:d=>delTx(d.id),
   newacc:()=>accForm(),editacc:d=>accForm(acc(d.id)),delacc:d=>delAcc(d.id),delall:d=>delAll(d.id),
-  newcat:d=>catForm({type:d.t}),editcat:d=>catForm(cat(d.id)),delcat:d=>delCat(d.id),mvcat:d=>moveCat(d.id,+d.d),
+  newcat:d=>catForm({type:d.t}),editcat:d=>catForm(cat(d.id)),delcat:d=>delCat(d.id),mvcat:d=>moveCat(d.id,+d.d),catsort:d=>{localStorage.setItem('catSort',d.v);sortCats();render()},
   filt:txFilterSheet,clrf:()=>{S.f={q:'',type:'',acc:'',cat:'',from:'',to:'',group:'day'};closeSheet();render()},
   txtype:d=>{S.f.type=S.f.type===d.v?'':d.v;render()},
   pm:()=>{S.month=addM(S.month,-1);render()},nm:()=>{S.month=addM(S.month,1);render()},rng:d=>{S.range=+d.v;render()},
